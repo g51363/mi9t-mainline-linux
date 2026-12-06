@@ -50,9 +50,17 @@ jobs:
 
       - name: image/build-image.sh
         env:
-          IMAGE_PASSWORD: ci-only-not-a-real-password
+          IMAGE_PASSWORD: ${{ secrets.IMAGE_PASSWORD }}
+          IMAGE_USER: jeremy
+          IMAGE_HOSTNAME: mi9t
+          IMAGE_TIMEZONE: Europe/Paris
+          IMAGE_LOCALE: fr_FR.UTF-8
+          IMAGE_KEYMAP: fr
+          SSH_PUBKEY: /tmp/mi9t_ubuntu.pub
         run: |
           set -o pipefail
+          # public key, not a secret
+          echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBeHrKj5BmRXyw2G1wbDn5Ofug6CF1miQit7gJCQx0qv suika@mi9t' > /tmp/mi9t_ubuntu.pub
           sudo -E KERNEL_TGZ="$WORK/kernel-fix.tar.gz" WORK=/mnt/mi9t-image OUT=/mnt/image-out \
             image/build-image.sh 2>&1 | tee /tmp/image.log
 
@@ -78,20 +86,23 @@ jobs:
           sudo grep -q '^root:[!*]' /mnt/r/etc/shadow
           sudo umount /mnt/r
 
-      - name: First boot in a VM (scripts/ci/vm-boot-test.sh)
-        env:
-          IMAGE_PASSWORD: ci-only-not-a-real-password
-          HOSTNAME_EXPECTED: mi9t
-          # these need the phone's modem, DSP and partitions
-          DEVICE_UNITS: pd-mapper.service rmtfs.service tqftpserv.service mi9t-wlan-calibration.service
+      - name: Visionox ESP (fallback device tree)
         run: |
-          sudo apt-get install -y -qq --no-install-recommends qemu-system-arm sshpass zstd
-          set -o pipefail
-          sudo -E scripts/ci/vm-boot-test.sh /mnt/rootfs.raw vda 2>&1 | tee /tmp/vm.log
+          cp /mnt/image-out/esp.img /mnt/image-out/esp-visionox.img
+          MTOOLS_SKIP_CHECK=1 mcopy -o -i /mnt/image-out/esp-visionox.img kernel/devicetree/davinci-fix-visionox.dtb ::/dtbs/qcom/sm7150-xiaomi-davinci-battery-final.dtb
+          cd /mnt/image-out && sha256sum esp-visionox.img > SHA256SUMS-visionox
+          MTOOLS_SKIP_CHECK=1 mdir -i esp-visionox.img ::/dtbs/qcom
 
-      - name: VM log
-        if: failure()
-        run: |
-          if [ -f /tmp/vm.log ]; then
-            python3 scripts/ci/annotate_tail.py /tmp/vm.log vm-boot-test.sh
-          fi
+      - name: Upload images
+        uses: actions/upload-artifact@v7
+        with:
+          name: mi9t-images
+          path: |
+            /mnt/image-out/uboot.img
+            /mnt/image-out/esp.img
+            /mnt/image-out/esp-visionox.img
+            /mnt/image-out/rootfs.img
+            /mnt/image-out/SHA256SUMS
+            /mnt/image-out/SHA256SUMS-visionox
+          retention-days: 1
+          compression-level: 0

@@ -88,6 +88,7 @@ jobs:
 
       - name: Visionox ESP (fallback device tree)
         run: |
+          sudo chown -R "$USER" /mnt/image-out
           cp /mnt/image-out/esp.img /mnt/image-out/esp-visionox.img
           MTOOLS_SKIP_CHECK=1 mcopy -o -i /mnt/image-out/esp-visionox.img kernel/devicetree/davinci-fix-visionox.dtb ::/dtbs/qcom/sm7150-xiaomi-davinci-battery-final.dtb
           cd /mnt/image-out && sha256sum esp-visionox.img > SHA256SUMS-visionox

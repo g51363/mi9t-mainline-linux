@@ -1,0 +1,39 @@
+# Rebuild the ESP with 4096-byte sectors (U-Boot refuses a 512-byte FAT on this UFS).
+name: esp4k
+on:
+  push:
+    branches: [esp-fix]
+jobs:
+  esp:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build ESPs
+        run: |
+          sudo apt-get install -y -qq dosfstools mtools
+          export MTOOLS_SKIP_CHECK=1
+          mkdir out
+          build() { # file size fatbits cluster dtb
+            img=out/$1; truncate -s $2 $img
+            mkfs.fat -F $3 -S 4096 -s $4 -n ESP $img
+            mmd -i $img ::/EFI ::/EFI/BOOT ::/loader ::/loader/entries ::/dtbs ::/dtbs/qcom
+            mcopy -i $img esp-src/EFI/BOOT/BOOTAA64.EFI ::/EFI/BOOT/BOOTAA64.EFI
+            mcopy -i $img esp-src/vmlinuz-fix ::/vmlinuz-fix
+            mcopy -i $img $5 ::/dtbs/qcom/sm7150-xiaomi-davinci-battery-final.dtb
+            mcopy -i $img esp-src/loader/loader.conf ::/loader/loader.conf
+            mcopy -i $img esp-src/loader/entries/ubuntu.conf ::/loader/entries/ubuntu.conf
+            fsck.fat -vn $img | grep -E "bytes per sector|bytes per cluster|FAT size|clusters|OK|rror" || true
+            mdir -i $img ::/dtbs/qcom
+          }
+          S=esp-src/dtbs/qcom/sm7150-xiaomi-davinci-battery-final.dtb
+          V=esp-src/visionox.dtb
+          build esp4k-fat16.img 256M 16 8 $S
+          build esp4k-fat16-visionox.img 256M 16 8 $V
+          build esp4k-fat32.img 300M 32 1 $S
+          build esp4k-fat32-visionox.img 300M 32 1 $V
+          cd out && sha256sum *.img > SHA256SUMS-esp4k
+      - uses: actions/upload-artifact@v7
+        with:
+          name: esp4k
+          path: out/*
+          retention-days: 1
